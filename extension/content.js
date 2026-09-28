@@ -61,8 +61,43 @@
     return null;
   }
 
+  // ------------------------------------------------------------------
+  // השוואת שמות. WhatsApp מוסיף לשמות תווים נסתרים (סימני כיוון מימין-לשמאל, רווח קשיח,
+  // מקף מיוחד במספרי טלפון, סמני אימוג'י), ולפעמים בתוצאות החיפוש אין לשם title.
+  // לכן משווים אחרי ניקוי, ומספרי טלפון – לפי הספרות בלבד.
+  // ------------------------------------------------------------------
+  const INVISIBLE = /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF]/g;
+
+  function cleanName(s) {
+    return String(s || '').normalize('NFKC').replace(INVISIBLE, '')
+      .replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ').trim();
+  }
+  const digitsOf = (s) => String(s || '').replace(/\D/g, '');
+  const isPhoneLike = (s) => /^[+\d\s\-().]+$/.test(cleanName(s)) && digitsOf(s).length >= 7;
+
+  function sameName(a, b) {
+    if (isPhoneLike(a) && isPhoneLike(b)) return digitsOf(a) === digitsOf(b);
+    return cleanName(a).toLowerCase() === cleanName(b).toLowerCase();
+  }
+
+  // מה מקלידים בחיפוש: שם נקי, ולמספר טלפון – 9 הספרות האחרונות (בלי קידומת ומקפים)
+  function searchQuery(name) {
+    return isPhoneLike(name) ? digitsOf(name).slice(-9) : cleanName(name);
+  }
+
+  const NAME_ELEMENTS = 'span[title], div[title], span[dir="auto"]';
+  const nameOf = (el) => el.getAttribute('title') || el.textContent || '';
+
+  function findNameEl(root, name, skip) {
+    for (const el of root.querySelectorAll(NAME_ELEMENTS)) {
+      if (skip && skip(el)) continue;
+      if (sameName(nameOf(el), name)) return el;
+    }
+    return null;
+  }
+
   function findTitle(root, name) {
-    return root.querySelector(`span[title="${CSS.escape(name)}"]`);
+    return findNameEl(root, name);
   }
 
   // true / false, או null אם אין בשורה אינדיקציה לבחירה
@@ -93,7 +128,7 @@
   // מסמן צ'אט אחד בחלון. מחזיר 'selected' / 'unverified' / 'not-found' / 'failed'
   async function selectInPicker(picker, name) {
     const search = queryFirst(SELECTORS.pickerSearch, picker);
-    if (search) typeInto(search, name);
+    if (search) typeInto(search, searchQuery(name));
 
     const title = await waitFor(() => findTitle(picker, name), 4000);
     if (!title) return 'not-found';
@@ -268,16 +303,13 @@
   // כותרת צ'אט ברשימת הצ'אטים / תוצאות החיפוש (לא בשיחה הפתוחה ולא בחלונות)
   function findChatTitle(name) {
     const main = getMain();
-    for (const span of document.querySelectorAll(`span[title="${CSS.escape(name)}"]`)) {
-      if (!(main && main.contains(span)) && !span.closest(SELECTORS.picker.join(','))) return span;
-    }
-    return null;
+    return findNameEl(document, name, (el) =>
+      (main && main.contains(el)) || el.closest(`${SELECTORS.picker.join(',')}, #wa-bl-scan-overlay, #wa-bl-nav-item`));
   }
 
   function isChatOpen(name) {
     const main = getMain();
-    return !!main && [...main.querySelectorAll('header span')]
-      .some((s) => (s.getAttribute('title') || s.textContent || '').trim() === name);
+    return !!main && [...main.querySelectorAll('header span')].some((s) => sameName(nameOf(s), name));
   }
 
   function clickRow(el) {
@@ -296,7 +328,7 @@
       // אחרי טעינה מחדש WhatsApp עדיין מצייר את הממשק ("Loading your chats") – מחכים לתיבת החיפוש
       search = await waitFor(findSearchBox, 30000);
       if (!search) throw new Error('לא נמצאה תיבת החיפוש של WhatsApp. ודא שאתה מחובר.');
-      typeInto(search, name);
+      typeInto(search, searchQuery(name));
       title = await waitFor(() => findChatTitle(name), 5000);
     }
     let compose = null;
@@ -516,7 +548,7 @@
       const parentRow = row.parentElement && row.parentElement.closest(SELECTORS.scanRow);
       if (parentRow && root.contains(parentRow)) return;
       const title = row.querySelector('span[title]');
-      const name = title && title.getAttribute('title').trim();
+      const name = title && cleanName(title.getAttribute('title'));
       if (name) names.add(name);
     });
   }

@@ -1,6 +1,6 @@
 {
   "name": "wa-broadcast-lists",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "private": true,
   "description": "Chrome extension: broadcast lists for WhatsApp Web – contacts and groups, text, images and videos. The user always clicks Send.",
   "license": "MIT",
